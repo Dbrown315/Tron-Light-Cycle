@@ -1,76 +1,55 @@
-﻿# Raspberry Pi BLE
+# Raspberry Pi BLE receiver
 
-## Check Bluetooth LE on the Pi
+The Pi 5 uses Bleak and the Raspberry Pi OS Bluetooth service (BlueZ) to scan for both controllers. It assigns inputs to Player 1 or Player 2 by the advertised names in `settings.env`. The defaults are `TRON-P1` and `TRON-P2`. Each controller has its own connection task, so the receiver can reconnect a dropped controller while the other one remains connected.
 
-The Pi's Bluetooth adapter must be powered on before the receiver can find the
-Pico controllers. Check the adapter and whether Bluetooth is blocked:
+## Check the Bluetooth adapter
 
 ```bash
 bluetoothctl show
 rfkill list bluetooth
 ```
 
-In `bluetoothctl show`, confirm that an adapter is listed and `Powered: yes` is
-shown. In the `rfkill` output, confirm Bluetooth is not blocked. If it is
-blocked or powered off, run:
+Check for `Powered: yes` in `bluetoothctl show` and verify that Bluetooth is unblocked in `rfkill`. If needed, run the following on the Pi.
 
 ```bash
 sudo rfkill unblock bluetooth
 sudo systemctl enable --now bluetooth
 bluetoothctl power on
-bluetoothctl show
 ```
 
-If `bluetoothctl show` reports no controller, check that Bluetooth is enabled
-in Raspberry Pi OS and that the Pi has rebooted after any configuration change.
-The receiver needs the BlueZ Bluetooth service and a working adapter.
+If no adapter is listed, check that Bluetooth is enabled in Raspberry Pi OS.
 
-## Run the receiver
+## Check button delivery
 
-Run `ble_receiver.py` to receive button presses, expose each command on an
-`asyncio.Queue` as `(player_id, button)`, and acknowledge each press for the
-Pico's latency measurement. Its standalone consumer prints queued commands in
-arrival order without requiring the game engine. On the Pi, activate the
-project's Python environment, then install dependencies and run from the
-repository root:
+With `bleak` installed in the project's Python environment, run this command from the repository root. Power on both controllers and press their buttons. The terminal should show the player and button for each input.
 
 ```bash
-python3 -m pip install -r requirements.txt
 python3 Pi/ble_receiver.py
 ```
 
-With `main.py` running on the Pico, press a button. The Pico console prints an
-estimated one-way button delivery latency. The Pico measures from sending the
-button notification until its acknowledgment returns, then divides that round
-trip by two. This is an estimate because BLE delivery and acknowledgment times
-can differ in each direction.
+The [arcade GUI](../GUI/README.md#launch) starts its own receiver when launched with `--ble`. Stop the standalone receiver before starting the GUI or the BLE-enabled simulator so only one process connects to the controllers.
 
-The receiver validates five-byte packets: one command byte (`1` up, `2` down,
-`3` left, `4` right, `5` A, `6` B), followed by the Pico timestamp in four little-endian
-bytes. Invalid packets are ignored.
+Set each Pico's `DEVICE_NAME` to the corresponding player name in [Pi/settings.env](settings.env). Keep the service and input UUIDs consistent in the [Pico settings](../Pico/controller/settings.env) and Pi settings.
 
-Edit `Pi/settings.env` and `Pico/controller/settings.env` to change the device
-name or BLE UUIDs. Keep the shared BLE values identical in both files. Change
-the Pico GPIO assignments in `Pico/controller/settings.env`; these are GPIO
-numbers, not header pin numbers. The scripts use built-in defaults if the
-settings file is missing.
+## Packet format
 
-## Play the simulator with controllers
+A button notification is five bytes. The first byte is the command. The remaining four bytes are the Pico's timestamp in milliseconds, stored least-significant byte first.
 
-The simulator consumes this receiver's queue directly; do not start a separate
-receiver process while playing. From the repository root, run:
+| Command byte | Button |
+| --- | --- |
+| 1 | Up |
+| 2 | Down |
+| 3 | Left |
+| 4 | Right |
+| 5 | A |
+| 6 | B |
+
+The receiver drops malformed packets. For a valid notification, it queues `(player_id, button)` and writes back a six-byte acknowledgment containing `0xFE`, the command byte, and the original four timestamp bytes.
+
+The Pico console reports half the notification-to-acknowledgment round trip as an estimate of one-way BLE delivery time. The timer starts after debounce, and the Pi sends the acknowledgment after queueing the input. The display update is outside that measurement.
+
+To run the receiver's host tests from the repository root:
 
 ```bash
-python3 -m Matrix.Game.simulator
+python3 -m unittest discover -s Pi -p "test_*.py" -v
 ```
-
-Both controllers and keyboard inputs are accepted together. Player assignment is
-by advertised name (`TRON-P1` / `TRON-P2`), not hardware ID. Configure a different
-name in each Pico's `settings.env`. The receiver automatically retries discovery
-and reconnects controllers. See the [simulator instructions](../Matrix/README.md)
-for setup, controls, and keyboard-only startup.
-
-Update the Pi receiver before using A/B-enabled Pico firmware; older receivers
-reject commands 5 and 6. Existing direction-only controllers remain supported.
-A on either controller advances a finished round or restarts a completed match.
-B is acknowledged and queued but has no game action assigned yet.

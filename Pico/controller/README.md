@@ -1,10 +1,10 @@
-# Pico Controller
+# Wireless Pico controller
 
-This folder contains a MicroPython BLE button controller for a Raspberry Pi Pico or Pico W/WH. MicroPython runs the Python files on the board; the code is not compiled on the host.
+Each controller runs MicroPython on a BLE-capable Raspberry Pi Pico-series board. It reads six buttons and sends one BLE notification per debounced press. Use the MicroPython firmware for the exact wireless board you have. [Raspberry Pi MicroPython setup](https://www.raspberrypi.com/documentation/microcontrollers/micropython.html)
 
-## Wiring
+## Wire the buttons
 
-The button inputs are configured with internal pull-up resistors in `buttons.py`:
+Connect each switch between its GPIO input and ground. The firmware enables the internal pull-up, so an open switch reads high and a press pulls the input low. The numbers below are GPIO labels on the board pinout.
 
 | Button | GPIO |
 | --- | --- |
@@ -15,51 +15,21 @@ The button inputs are configured with internal pull-up resistors in `buttons.py`
 | A | GP22 |
 | B | GP21 |
 
-Connect each button between its GPIO pin and GND. The GPIO numbers in the code refer to GPIOs, not the Pico's physical header pin numbers. Do not connect a button input to 3V3 when using this pull-up configuration.
+Edit the `GPIO_*` values in [settings.env](settings.env) if your wiring uses different GPIOs. The firmware requires a stable input for 20 ms. Holding a button sends one command, and the next press is accepted after a stable release.
 
 ## Upload and run
 
-1. Connect the Pico over USB and open this folder in VS Code.
-2. Use the MicroPico extension to connect to the Pico.
-3. If this folder has not been initialized before, run **MicroPico: Initialize MicroPico project**. The `.micropico` marker is in this folder.
-4. Run **MicroPico: Upload project to Pico** to copy the controller files, including `config.py`, `ble_controller.py`, and `settings.env`, to the board.
-5. In the MicroPico terminal, enter:
+1. Connect the Pico over USB and open this folder in VS Code with the MicroPico extension. If needed, run **MicroPico: Initialize MicroPico project**.
+2. Set `DEVICE_NAME` to `TRON-P1` for the first controller and `TRON-P2` for the second. Save the matching `settings.env` on each board when uploading. If you change the BLE UUIDs, use the same values in [Pi/settings.env](../../Pi/settings.env).
+3. Run **MicroPico: Upload project to Pico**. Check that `main.py`, `buttons.py`, `ble_controller.py`, `config.py`, and `settings.env` are at the root of the board's filesystem.
+4. Reset the board to run `main.py`. Check the MicroPython console for `Advertising TRON-P1` or `Advertising TRON-P2`, then launch the [arcade GUI](../../GUI/README.md#launch) or the [standalone receiver](../../Pi/README.md#check-button-delivery).
 
-   ```python
-   import main
-   ```
+## Check the controls
 
-`main.py` continuously polls the buttons. A press is reported after the input is
-stable for 20 ms, while the button is still held. Debouncing does not pause the
-polling loop or wait for release; holding a button produces one command, and a
-new command requires a debounced release followed by another press.
+In the arcade, the direction buttons move through the menu or steer a rider. A selects a menu action, including **Next Round** or **New Match** when offered. B deletes the last character during name entry. For a bench check, the standalone receiver prints the player and button. The Pico console reports the estimated BLE delivery time based on the Pi's acknowledgment.
 
-Because `main` is cached after import, entering `import main` again in the same REPL session will not rerun it. To run another round without a soft reset, use:
+Run the firmware's simulated button tests from the repository root with desktop Python.
 
-```python
-import sys
-del sys.modules["main"]
-import main
+```bash
+python3 -m unittest discover -s Pico/Tests -v
 ```
-
-Alternatively, soft-reset the board and run `import main` again.
-
-## Button actions
-
-Direction buttons steer the assigned player. A advances a finished round or starts
-a new match after a player reaches three wins; it does nothing during active play.
-B is sent to the Pi but has no assigned game action yet. Each button produces one
-command per press, including A and B.
-
-Update the Pi receiver before using the updated firmware: A/B use new command
-bytes (5 and 6) that older receivers reject. Direction-only firmware remains
-compatible with the updated receiver. When uploading, preserve each Pico's
-`DEVICE_NAME` (`TRON-P1` or `TRON-P2`) in its `settings.env`.
-
-## BLE button latency
-
-Run `main.py` on the Pico and `python3 Pi/ble_receiver.py` on the Pi. Press a
-controller button; the Pico console reports estimated one-way delivery latency
-and the running average based on the acknowledgment round trip. See
-[Pi/README.md](../../Pi/README.md) for editing GPIO and BLE settings in
-`settings.env`.

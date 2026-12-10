@@ -1,71 +1,51 @@
-# Tron Light Cycles (Game Engine) - Part 2
+# Game engine and RGB matrix
 
-Repository for Senior Design 2, Team 9.
+The game engine moves both riders each tick on a 64 × 64 grid. It checks for walls, occupied cells, and both riders entering the same cell. Riders cannot reverse direction. A round ends when either rider crashes, and a simultaneous crash scores zero for both players. The first player to win three rounds wins the match.
 
-## Project Contents
-- `Matrix/Game` - Game engine setup, simulation of game play design and matrix rendering.
-- `Matrix/Tests` - Unit test cases for testing collision logic and game logic.
+`Game/frame_builder.py` converts the board to an RGB frame. `Game/matrix_renderer.py` sends it to the HUB75 panel with PioMatter, using the Adafruit Matrix Bonnet pinout and five row address lines. After a round, the matrix flashes a border in the winner's color or a red-and-white border for a tie.
 
-From the repository root (virtual environment):
+## Raspberry Pi 5 matrix setup
+
+Connect the 64 × 64 panel through the Matrix Bonnet using the [Adafruit wiring guide](https://learn.adafruit.com/rgb-matrix-panels-with-raspberry-pi-5/wiring). On Raspberry Pi OS, create a Python virtual environment and install the requirements from the repository root.
 
 ```bash
+python3 -m venv ~/venvs/tron_venv
 source ~/venvs/tron_venv/bin/activate
-python3 -m unittest discover -s Tests -v
-python3 -m Game.simulator
-python3 -m Game.matrix_test
-python3 -m unittest discover -s Tests -v
-python3 -m Game.matrix_game --simulate
-python3 -m Game.matrix_game --ticks 8 --p1 blue --p2 orange
-python3 -m unittest discover -s Tests -v
-python3 GUI/display.py --simulate
-python3 GUI/display.py --ticks 8
-python3 -m unittest discover -s Tests -v
-python3 GUI/display.py --simulate --display 1
-python3 GUI/display.py --simulate --display 1 --ble
-python3 GUI/display.py --ticks 8 --display 1 --ble
+python3 -m pip install -r requirements.txt
 ```
 
-The simulator automatically scans for both BLE controllers while remaining
-playable with the keyboard. `TRON-P1` controls Player 1 and `TRON-P2` controls
-Player 2; these advertised names are configured in `Pi/settings.env` and each
-Pico's `settings.env`. One controller is enough to play against a keyboard player.
-Do not run `Pi/ble_receiver.py` separately while playing: the simulator runs its
-own receiver and needs to connect to the controllers itself.
+If the Pi reports a PIO permission error, follow the PIO subsystem rule instructions in the [Adafruit setup guide](https://learn.adafruit.com/rgb-matrix-panels-with-raspberry-pi-5/raspberry-pi-5-setup).
 
-Controls: Player 1 (W/A/S/D); Player 2 (arrow keys);
-A on either controller or Space (next round/new match); ESC (quit).
-BLE direction buttons use the same turn rules as keyboard directions. Both
-sources remain active; keyboard events are processed first, followed by queued
-controller commands in arrival order each frame. Direction commands received between
-rounds are discarded. A advances a finished round or starts a new match after
-three wins; A does nothing during active play. B is received but has no assigned
-action. Controller-driven GUI navigation remains future work.
-
-For keyboard-only testing, disable BLE discovery:
-
-```bash
-python3 -m Matrix.Game.simulator --keyboard-only
-```
-
-Missing Bleak leaves keyboard play available. Bluetooth discovery errors are
-printed and retried; disconnected controllers are rediscovered automatically
-without pausing the game. See [Pi BLE setup](../Pi/README.md) if no controller
-connects. Connection and disconnection messages appear in the launch terminal.
-The simulator opens a Pygame window; run it from the Pi desktop. This command
-does not render gameplay on the RGB matrix.
-
-For the independent matrix hardware pattern:
+Run the hardware pattern from the repository root. It displays four squares for 10 seconds, then clears the panel.
 
 ```bash
 python3 -m Matrix.Game.matrix_test
 ```
 
-Rules:
-- No reverse turns
-- Simultaneous cell movement
-- Wall/Trail/Head-on collisions
-- First to three wins
-- Draws score zero.
-- Round counter counts attempted rounds and can exceed five after draws.
+The older `color_test.py` and `label_test.py` scripts are set up for a 64 × 32 panel. For the 64 × 64 arcade with its LCD and controllers, launch [the integrated GUI](../GUI/README.md#launch) from the Pi desktop.
 
+## Run the standalone simulator
 
+The simulator draws the board in a Pygame window. With `pygame` installed, run from the repository root.
+
+```bash
+python3 -m Matrix.Game.simulator --keyboard-only
+```
+
+Use **W/A/S/D** for Player 1, the **arrow keys** for Player 2, **Space** to advance after a round or match, and **Esc** to quit. To use BLE, install `bleak` and omit `--keyboard-only`. The simulator starts its own receiver, so close any standalone receiver first. The keyboard stays active, so one player can use a controller while the other uses the keyboard. In the standalone simulator, A advances after a round or match and B has no assigned action.
+
+The separate matrix demo accepts keyboard controls and lets you set the rider colors and movement speed. Run this command from the `Matrix` directory.
+
+```bash
+python3 -m Game.matrix_game --simulate
+```
+
+Omit `--simulate` to use the physical panel. In hardware mode, keep the small Pygame control window focused for keyboard input.
+
+## Run the unit tests
+
+With `pygame` and `numpy` installed, run these suites from the repository root. They cover the game engine, frame building, session state, input routing, name entry, and simulator behavior using test doubles where needed.
+
+```bash
+PYTHONPATH=Matrix python3 -m unittest discover -s Matrix/Tests -v
+```
